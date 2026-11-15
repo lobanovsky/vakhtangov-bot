@@ -29,6 +29,7 @@ object ApiClient {
         return try {
             http.prepareGet("$backendUrl/api/theatres/$theatreSlug/performances") {
                 bearerAuth(apiKey)
+                header(HttpHeaders.Connection, "close")
                 if (telegramId != null) parameter("telegramId", telegramId)
             }.execute { response ->
                 responseHeadersReceived = true
