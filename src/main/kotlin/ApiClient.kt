@@ -24,36 +24,39 @@ object ApiClient {
     suspend fun getPerformances(telegramId: Long? = null): List<PerformanceDto> {
         val startedAt = System.nanoTime()
         logger.info("GET performances started: theatre=$theatreSlug, hasTelegramId=${telegramId != null}")
-
-        val response = try {
-            http.get("$backendUrl/api/theatres/$theatreSlug/performances") {
-                bearerAuth(apiKey)
-                if (telegramId != null) parameter("telegramId", telegramId)
-            }
-        } catch (e: Exception) {
-            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
-            logger.warn(
-                "GET performances failed before response headers: exception=${e::class.simpleName}, durationMs=$elapsedMs"
-            )
-            throw e
-        }
-
-        val headersReceivedAt = System.nanoTime()
-        val contentLength = response.headers[HttpHeaders.ContentLength] ?: "unknown"
-        logger.info(
-            "GET performances response headers received: status=${response.status.value}, contentLength=$contentLength, durationMs=${(headersReceivedAt - startedAt) / 1_000_000}"
-        )
+        var responseHeadersReceived = false
 
         return try {
-            val performances = response.body<List<PerformanceDto>>()
-            logger.info(
-                "GET performances response body decoded: count=${performances.size}, bodyDurationMs=${(System.nanoTime() - headersReceivedAt) / 1_000_000}, totalDurationMs=${(System.nanoTime() - startedAt) / 1_000_000}"
-            )
-            performances
+            http.prepareGet("$backendUrl/api/theatres/$theatreSlug/performances") {
+                bearerAuth(apiKey)
+                if (telegramId != null) parameter("telegramId", telegramId)
+            }.execute { response ->
+                responseHeadersReceived = true
+                val headersReceivedAt = System.nanoTime()
+                val contentLength = response.headers[HttpHeaders.ContentLength] ?: "unknown"
+                logger.info(
+                    "GET performances response headers received: status=${response.status.value}, contentLength=$contentLength, durationMs=${(headersReceivedAt - startedAt) / 1_000_000}"
+                )
+
+                try {
+                    val performances = response.body<List<PerformanceDto>>()
+                    logger.info(
+                        "GET performances response body decoded: count=${performances.size}, bodyDurationMs=${(System.nanoTime() - headersReceivedAt) / 1_000_000}, totalDurationMs=${(System.nanoTime() - startedAt) / 1_000_000}"
+                    )
+                    performances
+                } catch (e: Exception) {
+                    logger.warn(
+                        "GET performances failed while reading response body: status=${response.status.value}, contentLength=$contentLength, exception=${e::class.simpleName}, bodyDurationMs=${(System.nanoTime() - headersReceivedAt) / 1_000_000}"
+                    )
+                    throw e
+                }
+            }
         } catch (e: Exception) {
-            logger.warn(
-                "GET performances failed while reading response body: status=${response.status.value}, contentLength=$contentLength, exception=${e::class.simpleName}, bodyDurationMs=${(System.nanoTime() - headersReceivedAt) / 1_000_000}"
-            )
+            if (!responseHeadersReceived) {
+                logger.warn(
+                    "GET performances failed before response headers: exception=${e::class.simpleName}, durationMs=${(System.nanoTime() - startedAt) / 1_000_000}"
+                )
+            }
             throw e
         }
     }
